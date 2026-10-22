@@ -1,0 +1,6 @@
+name,role,initial_log,growth_rate,temp_min,temp_opt,temp_max,salt_max,ph_min,acid_yield,death_rate,note
+Leuconostoc mesenteroides,early LAB,4.0,0.70,1,25,40,8,4.2,0.030,0.030,Grows at 5-40 C and 7% NaCl (Table 4 of PMC9728259); dominant in kimchi down to pH ~4.3; rates calibrated
+Weissella koreensis,early LAB,3.5,0.50,-1,25,35,9,4.4,0.030,0.030,Grows at -1 to -2 C (Microorganisms 2020 8:1147); grows at 7% NaCl (PMC9728259); pH limit and rates calibrated
+Latilactobacillus sakei,late LAB,3.0,0.40,2,30,40,10,3.6,0.025,0.006,Psychrotrophic (Chaillou 2005); grows at 37 C and up to 8-9% NaCl; most abundant in over-ripe kimchi at pH 3.6-3.9; rates calibrated
+Lactiplantibacillus plantarum,late LAB,3.0,0.50,12,30,42,12,3.4,0.020,0.004,Optimum ~30 C; grows at 15 C and 10% NaCl; pH limit 3.0-3.5 by strain; dominates late kimchi above 10 C; rates calibrated
+Enterobacteriaceae,spoilage,4.0,0.45,7,35,45,8,4.4,0.000,0.080,Based on E. coli limits: 7-46 C; pH 4.4; aw 0.95 (~8% NaCl) (UC Davis / CDFA notes); rates calibrated
