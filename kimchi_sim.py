@@ -71,6 +71,18 @@ LIMITS = {
     "days": (1, 60),
 }
 
+# What to ask the user for each value.
+PROMPTS = {
+    "temperature": "  Temperature (°C, e.g. 15): ",
+    "salt": "  Salt concentration (%, e.g. 2.5): ",
+    "days": "  Duration (days, e.g. 10): ",
+}
+
+# Conditions that still work but deserve a note.
+LOW_SALT = 1.5
+HIGH_SALT = 3.5
+WARM_TEMP = 25
+
 # At this temperature or above, heat kills the bacteria (like pasteurizing).
 KILL_TEMP = 60
 
@@ -295,12 +307,13 @@ def ask_number(prompt):
         print("  Please type a number.")
 
 
-# Ask the user for a number inside the allowed range.
+# Ask the user for one value, such as "salt".
+# Keep asking until it is a number inside the allowed range.
 # This is a wrapper around ask_number(). It adds a range check.
-def ask_in_range(name, prompt):
+def ask_in_range(name):
     low, high = LIMITS[name]
     while True:
-        value = ask_number(prompt)
+        value = ask_number(PROMPTS[name])
         if low <= value <= high:
             return value
         print(f"  Please enter a value between {low} and {high}.")
@@ -323,9 +336,9 @@ def get_conditions(argv):
         case 1:
             # No values given, so ask for them.
             print("Enter fermentation conditions.")
-            temperature = ask_in_range("temperature", "  Temperature (°C, e.g. 15): ")
-            salt = ask_in_range("salt", "  Salt concentration (%, e.g. 2.5): ")
-            days = ask_in_range("days", "  Duration (days, e.g. 10): ")
+            temperature = ask_in_range("temperature")
+            salt = ask_in_range("salt")
+            days = ask_in_range("days")
             return temperature, salt, days
         case _:
             # Any other number of values is a mistake.
@@ -353,12 +366,12 @@ def validate_conditions(temperature, salt, days):
 
     # Only give warnings if there are no errors.
     if not errors:
-        if salt < 1.5:
-            warnings.append("Salt below 1.5% makes kimchi sour faster and turn soft.")
-        if salt > 3.5:
-            warnings.append("Salt above 3.5% slows the lactic acid bacteria a lot.")
-        if temperature > 25:
-            warnings.append("Above 25°C kimchi ferments fast and over-sours quickly.")
+        if salt < LOW_SALT:
+            warnings.append(f"Salt below {LOW_SALT}% makes kimchi sour faster and turn soft.")
+        if salt > HIGH_SALT:
+            warnings.append(f"Salt above {HIGH_SALT}% slows the lactic acid bacteria a lot.")
+        if temperature > WARM_TEMP:
+            warnings.append(f"Above {WARM_TEMP}°C kimchi ferments fast and over-sours quickly.")
     return errors, warnings
 
 

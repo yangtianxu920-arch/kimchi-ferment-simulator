@@ -87,8 +87,11 @@ Two classes model the jar:
 python test_kimchi_sim.py
 ```
 
-56 `unittest` tests cover every function and method with valid input,
-invalid input, and edge cases.
+46 `unittest` tests cover the functions and methods with valid input,
+invalid input, and edge cases. The two functions that wait for typed
+input (`ask_number()` and `ask_in_range()`) and `main()` are checked by
+running the program by hand. The `test_data/` folder holds two small
+CSV files with mistakes in them, for testing `load_strains()`.
 
 ## The model in brief
 

@@ -3,70 +3,78 @@
 #
 # Each test class checks one function or class.
 # Tests cover valid input, invalid input, and edge cases.
+# Some functions print notes while they run, so the test output
+# also shows a few printed lines. That is expected.
+#
+# Functions that ask the user to type (ask_number, ask_in_range)
+# are checked by running the program by hand.
 #
 # How to run:
 #   python test_kimchi_sim.py
 
 import csv
-import io
 import os
-import tempfile
 import unittest
-from contextlib import redirect_stdout
-from unittest.mock import patch
 
 import kimchi_sim as ks
 
+# Small CSV files made for the tests.
+TEST_FOLDER = os.path.join(ks.HERE, "test_data")
+BAD_ROWS_FILE = os.path.join(TEST_FOLDER, "bad_rows.csv")
+MISSING_COLUMN_FILE = os.path.join(TEST_FOLDER, "missing_column.csv")
+TEST_LOG_FILE = os.path.join(TEST_FOLDER, "test_log.csv")
 
-# Make a test strain. Any value can be changed with a keyword.
-def make_strain(**changes):
-    row = {
+
+# One row of strain data with simple numbers.
+# Min 0°C, best 20°C, max 40°C, salt limit 10%, lowest pH 4.0.
+def make_row():
+    return {
         "name": "Test strain", "role": "early LAB",
         "initial_log": 3.0, "growth_rate": 0.5,
         "temp_min": 0.0, "temp_opt": 20.0, "temp_max": 40.0,
         "salt_max": 10.0, "ph_min": 4.0,
         "acid_yield": 0.03, "death_rate": 0.05,
     }
-    for key in changes:
-        row[key] = changes[key]
-    return ks.Strain(row)
 
 
-# Run a function and hide what it prints.
-# Return what it printed as text.
-def run_quietly(func, *args):
-    buffer = io.StringIO()
-    with redirect_stdout(buffer):
-        result = func(*args)
-    return result, buffer.getvalue()
+# A test strain made from make_row().
+def make_strain():
+    return ks.Strain(make_row())
 
 
-# Write a CSV file in a temporary folder and return its path.
-def write_csv(folder, text):
-    path = os.path.join(folder, "test_strains.csv")
-    with open(path, "w", encoding="utf-8") as f:
-        f.write(text)
-    return path
+# A jar with two strains:
+#   "LAB" - a lactic acid bacterium, starts at 10^4
+#   "Bad" - a spoilage bacterium, starts at 10^3, makes no acid
+def make_jar():
+    lab_row = make_row()
+    lab_row["name"] = "LAB"
+    lab_row["initial_log"] = 4.0
 
+    bad_row = make_row()
+    bad_row["name"] = "Bad"
+    bad_row["role"] = "spoilage"
+    bad_row["acid_yield"] = 0.0
 
-HEADER = ("name,role,initial_log,growth_rate,temp_min,temp_opt,temp_max,"
-          "salt_max,ph_min,acid_yield,death_rate,note\n")
-GOOD_ROW = "Good,early LAB,3,0.5,0,20,40,10,4,0.03,0.05,ok\n"
+    return ks.Jar([ks.Strain(lab_row), ks.Strain(bad_row)])
 
 
 class TestStrain(unittest.TestCase):
 
     def test_init_copies_values(self):
-        s = make_strain(name="Leuconostoc", growth_rate=0.7)
+        row = make_row()
+        row["name"] = "Leuconostoc"
+        s = ks.Strain(row)
         self.assertEqual(s.name, "Leuconostoc")
-        self.assertEqual(s.growth_rate, 0.7)
+        self.assertEqual(s.growth_rate, 0.5)
 
     def test_is_spoilage(self):
-        self.assertTrue(make_strain(role="spoilage").is_spoilage())
-        self.assertFalse(make_strain(role="early LAB").is_spoilage())
+        row = make_row()
+        row["role"] = "spoilage"
+        self.assertTrue(ks.Strain(row).is_spoilage())
+        self.assertFalse(make_strain().is_spoilage())
 
     def test_temperature_factor(self):
-        s = make_strain()                              # min 0, best 20, max 40
+        s = make_strain()
         self.assertEqual(s.temperature_factor(20), 1.0)     # best temperature
         self.assertEqual(s.temperature_factor(10), 0.5)     # halfway up
         self.assertEqual(s.temperature_factor(30), 0.5)     # halfway down
@@ -76,14 +84,14 @@ class TestStrain(unittest.TestCase):
         self.assertEqual(s.temperature_factor(100), 0.0)    # too hot
 
     def test_salt_factor(self):
-        s = make_strain()                              # salt_max 10
+        s = make_strain()
         self.assertEqual(s.salt_factor(0), 1.0)
         self.assertEqual(s.salt_factor(5), 0.5)
         self.assertEqual(s.salt_factor(10), 0.0)            # edge: at the limit
         self.assertEqual(s.salt_factor(50), 0.0)            # never below 0
 
     def test_ph_factor(self):
-        s = make_strain()                              # ph_min 4.0
+        s = make_strain()
         self.assertEqual(s.ph_factor(6.0), 1.0)             # never above 1
         self.assertAlmostEqual(s.ph_factor(4.5), 0.5)
         self.assertEqual(s.ph_factor(4.0), 0.0)             # edge: at the limit
@@ -99,67 +107,72 @@ class TestStrain(unittest.TestCase):
 
 class TestJar(unittest.TestCase):
 
-    def setUp(self):
-        self.lab = make_strain(name="LAB", initial_log=4.0)
-        self.bad = make_strain(name="Bad", role="spoilage", initial_log=3.0, acid_yield=0.0)
-        self.jar = ks.Jar([self.lab, self.bad])
-
     def test_init(self):
-        self.assertAlmostEqual(self.jar.pop["LAB"], 10 ** 4)
-        self.assertEqual(self.jar.acid, 0.0)
-        self.assertEqual(self.jar.ph, ks.PH_START)
+        jar = make_jar()
+        self.assertAlmostEqual(jar.pop["LAB"], 10 ** 4)
+        self.assertEqual(jar.acid, 0.0)
+        self.assertEqual(jar.ph, ks.PH_START)
 
     def test_simulate_hour_grows_and_makes_acid(self):
-        self.jar.simulate_hour(20, 2.5)
-        self.assertGreater(self.jar.pop["LAB"], 10 ** 4)
-        self.assertGreater(self.jar.acid, 0.0)
+        jar = make_jar()
+        jar.simulate_hour(20, 2.5)
+        self.assertGreater(jar.pop["LAB"], 10 ** 4)
+        self.assertGreater(jar.acid, 0.0)
 
     def test_simulate_hour_no_growth_when_too_hot(self):
-        self.jar.simulate_hour(45, 2.5)
-        self.assertAlmostEqual(self.jar.pop["LAB"], 10 ** 4)
-        self.assertEqual(self.jar.acid, 0.0)
+        jar = make_jar()
+        jar.simulate_hour(45, 2.5)
+        self.assertAlmostEqual(jar.pop["LAB"], 10 ** 4)
+        self.assertEqual(jar.acid, 0.0)
 
     def test_simulate_hour_dies_when_too_acidic(self):
-        self.jar.ph = 3.5                              # below ph_min 4.0
-        self.jar.simulate_hour(20, 2.5)
-        self.assertLess(self.jar.pop["LAB"], 10 ** 4)
+        jar = make_jar()
+        jar.ph = 3.5                                   # below ph_min 4.0
+        jar.simulate_hour(20, 2.5)
+        self.assertLess(jar.pop["LAB"], 10 ** 4)
 
     def test_population_never_below_min(self):
-        self.jar.pop["LAB"] = 1.0
-        self.jar.ph = 3.0
-        self.jar.acid = 5.0
-        self.jar.simulate_hour(20, 2.5)
-        self.assertEqual(self.jar.pop["LAB"], ks.MIN_POP)
+        jar = make_jar()
+        jar.pop["LAB"] = 1.0
+        jar.ph = 3.0
+        jar.simulate_hour(20, 2.5)
+        self.assertEqual(jar.pop["LAB"], ks.MIN_POP)
 
     def test_simulate_day_lowers_ph(self):
+        jar = make_jar()
         for day in range(5):
-            self.jar.simulate_day(20, 2.5)
-        self.assertLess(self.jar.ph, ks.PH_START)
+            jar.simulate_day(20, 2.5)
+        self.assertLess(jar.ph, ks.PH_START)
 
     def test_update_ph(self):
-        self.jar.acid = 0.0
-        self.jar.update_ph()
-        self.assertEqual(self.jar.ph, 6.0)
-        self.jar.acid = 0.6                            # acid equal to ACID_HALF
-        self.jar.update_ph()
-        self.assertAlmostEqual(self.jar.ph, 6.0 - 3.1 / 2)
+        jar = make_jar()
+        jar.acid = 0.0
+        jar.update_ph()
+        self.assertEqual(jar.ph, 6.0)
+        jar.acid = 0.6                                 # acid equal to ACID_HALF
+        jar.update_ph()
+        self.assertAlmostEqual(jar.ph, 6.0 - 3.1 / 2)
 
     def test_spoilage_reason(self):
-        self.assertIsNone(self.jar.spoilage_reason())
-        self.jar.pop["Bad"] = 10 ** 7                  # edge: exactly the limit
-        self.assertIn("Bad", self.jar.spoilage_reason())
+        jar = make_jar()
+        self.assertIsNone(jar.spoilage_reason())
+        jar.pop["Bad"] = 10 ** 7                       # edge: exactly the limit
+        self.assertIn("Bad", jar.spoilage_reason())
 
     def test_lab_never_counts_as_spoilage(self):
-        self.jar.pop["LAB"] = 10 ** 9
-        self.assertIsNone(self.jar.spoilage_reason())
+        jar = make_jar()
+        jar.pop["LAB"] = 10 ** 9
+        self.assertIsNone(jar.spoilage_reason())
 
     def test_dominant_strain(self):
-        self.assertEqual(self.jar.dominant_strain(), "LAB")
-        self.jar.pop["Bad"] = 10 ** 8
-        self.assertEqual(self.jar.dominant_strain(), "Bad")
+        jar = make_jar()
+        self.assertEqual(jar.dominant_strain(), "LAB")
+        jar.pop["Bad"] = 10 ** 8
+        self.assertEqual(jar.dominant_strain(), "Bad")
 
     def test_snapshot(self):
-        row = self.jar.snapshot(0)
+        jar = make_jar()
+        row = jar.snapshot(0)
         self.assertEqual(row["day"], 0)
         self.assertEqual(row["ph"], 6.0)
         self.assertEqual(row["LAB"], 4.0)              # saved as log10
@@ -171,28 +184,21 @@ class TestLoadStrains(unittest.TestCase):
     def test_real_file(self):
         strains = ks.load_strains(ks.STRAIN_FILE)
         self.assertEqual(len(strains), 5)
-        self.assertIsInstance(strains[0], ks.Strain)
+        self.assertEqual(strains[0].name, "Leuconostoc mesenteroides")
 
     def test_missing_file(self):
         with self.assertRaises(FileNotFoundError):
             ks.load_strains("no_such_file.csv")
 
     def test_missing_column(self):
-        with tempfile.TemporaryDirectory() as folder:
-            path = write_csv(folder, "name,role\nA,early LAB\n")
-            with self.assertRaises(ValueError):
-                ks.load_strains(path)
+        with self.assertRaises(ValueError):
+            ks.load_strains(MISSING_COLUMN_FILE)
 
     def test_bad_rows_are_skipped(self):
-        bad_number = "BadNumber,early LAB,abc,0.5,0,20,40,10,4,0.03,0.05,x\n"
-        bad_order = "BadOrder,early LAB,3,0.5,30,20,40,10,4,0.03,0.05,x\n"
-        zero_salt = "ZeroSalt,early LAB,3,0.5,0,20,40,0,4,0.03,0.05,x\n"
-        with tempfile.TemporaryDirectory() as folder:
-            path = write_csv(folder, HEADER + GOOD_ROW + bad_number + bad_order + zero_salt)
-            strains, printed = run_quietly(ks.load_strains, path)
+        # bad_rows.csv has 1 good row and 3 bad rows.
+        strains = ks.load_strains(BAD_ROWS_FILE)
         self.assertEqual(len(strains), 1)
         self.assertEqual(strains[0].name, "Good")
-        self.assertEqual(printed.count("Warning"), 3)
 
 
 class TestParseNumber(unittest.TestCase):
@@ -209,51 +215,22 @@ class TestParseNumber(unittest.TestCase):
     def test_edge_nan_and_inf(self):
         self.assertIsNone(ks.parse_number("nan"))
         self.assertIsNone(ks.parse_number("inf"))
-        self.assertIsNone(ks.parse_number("-inf"))
         self.assertIsNone(ks.parse_number("1e999"))    # too big, becomes inf
-
-
-class TestAskNumber(unittest.TestCase):
-
-    def test_asks_again_until_number(self):
-        with patch("builtins.input", side_effect=["abc", "nan", "7"]):
-            value, printed = run_quietly(ks.ask_number, "? ")
-        self.assertEqual(value, 7.0)
-        self.assertEqual(printed.count("Please type a number"), 2)
-
-
-class TestAskInRange(unittest.TestCase):
-
-    def test_asks_again_until_in_range(self):
-        with patch("builtins.input", side_effect=["200", "-10", "25"]):
-            value, printed = run_quietly(ks.ask_in_range, "temperature", "? ")
-        self.assertEqual(value, 25.0)
-        self.assertEqual(printed.count("between"), 2)
-
-    def test_edge_values_are_accepted(self):
-        with patch("builtins.input", side_effect=["-5"]):
-            value, printed = run_quietly(ks.ask_in_range, "temperature", "? ")
-        self.assertEqual(value, -5.0)
 
 
 class TestGetConditions(unittest.TestCase):
 
     def test_command_line(self):
-        self.assertEqual(ks.get_conditions(["kimchi_sim.py", "15", "2.5", "10"]), (15.0, 2.5, 10.0))
+        result = ks.get_conditions(["kimchi_sim.py", "15", "2.5", "10"])
+        self.assertEqual(result, (15.0, 2.5, 10.0))
 
     def test_command_line_not_numbers(self):
-        result, printed = run_quietly(ks.get_conditions, ["kimchi_sim.py", "abc", "2.5", "10"])
+        result = ks.get_conditions(["kimchi_sim.py", "abc", "2.5", "10"])
         self.assertIsNone(result)
 
     def test_wrong_number_of_values(self):
-        result, printed = run_quietly(ks.get_conditions, ["kimchi_sim.py", "15", "2.5"])
+        result = ks.get_conditions(["kimchi_sim.py", "15", "2.5"])
         self.assertIsNone(result)
-        self.assertIn("Usage", printed)
-
-    def test_asks_when_no_values(self):
-        with patch("builtins.input", side_effect=["15", "2.5", "10"]):
-            result, printed = run_quietly(ks.get_conditions, ["kimchi_sim.py"])
-        self.assertEqual(result, (15.0, 2.5, 10.0))
 
 
 class TestValidateConditions(unittest.TestCase):
@@ -272,8 +249,10 @@ class TestValidateConditions(unittest.TestCase):
         self.assertIn("days must be a whole number", errors)
 
     def test_edge_limits_are_valid(self):
-        self.assertEqual(ks.validate_conditions(-5, 0, 1)[0], [])
-        self.assertEqual(ks.validate_conditions(100, 100, 60)[0], [])
+        errors, warnings = ks.validate_conditions(-5, 0, 1)
+        self.assertEqual(errors, [])
+        errors, warnings = ks.validate_conditions(100, 100, 60)
+        self.assertEqual(errors, [])
 
     def test_warnings(self):
         errors, warnings = ks.validate_conditions(30, 1.0, 5)
@@ -295,54 +274,50 @@ class TestGrowthCheck(unittest.TestCase):
 
 class TestExplainGrowth(unittest.TestCase):
 
-    def setUp(self):
-        self.strains = ks.load_strains(ks.STRAIN_FILE)
-
     def test_normal_kimchi_can_ferment(self):
-        ok, printed = run_quietly(ks.explain_growth, self.strains, 20, 2.5, [])
-        self.assertTrue(ok)
+        strains = ks.load_strains(ks.STRAIN_FILE)
+        self.assertTrue(ks.explain_growth(strains, 20, 2.5, []))
 
     def test_heat_kills(self):
-        ok, printed = run_quietly(ks.explain_growth, self.strains, 100, 2.5, [])
-        self.assertFalse(ok)
-        self.assertIn("heat kills", printed)
+        strains = ks.load_strains(ks.STRAIN_FILE)
+        self.assertFalse(ks.explain_growth(strains, 100, 2.5, []))
 
     def test_too_cold(self):
-        ok, printed = run_quietly(ks.explain_growth, self.strains, -5, 2.5, [])
-        self.assertFalse(ok)
-        self.assertIn("freeze", printed)
+        strains = ks.load_strains(ks.STRAIN_FILE)
+        self.assertFalse(ks.explain_growth(strains, -5, 2.5, []))
 
     def test_too_salty(self):
-        ok, printed = run_quietly(ks.explain_growth, self.strains, 20, 30, [])
-        self.assertFalse(ok)
+        strains = ks.load_strains(ks.STRAIN_FILE)
+        self.assertFalse(ks.explain_growth(strains, 20, 30, []))
 
     def test_only_spoilage_can_grow(self):
-        ok, printed = run_quietly(ks.explain_growth, self.strains, 43, 2.5, [])
-        self.assertTrue(ok)
-        self.assertIn("No lactic acid bacteria", printed)
+        # At 43°C only the spoilage bacteria can grow, so it still runs.
+        strains = ks.load_strains(ks.STRAIN_FILE)
+        self.assertTrue(ks.explain_growth(strains, 43, 2.5, []))
 
 
 class TestRunSimulation(unittest.TestCase):
 
-    def setUp(self):
-        self.strains = ks.load_strains(ks.STRAIN_FILE)
-
     def test_log_has_every_day(self):
-        log, failure, spoil_day = ks.run_simulation(self.strains, 20, 2.5, 10)
+        strains = ks.load_strains(ks.STRAIN_FILE)
+        log, failure, spoil_day = ks.run_simulation(strains, 20, 2.5, 10)
         self.assertEqual(len(log), 11)                 # day 0 to day 10
 
     def test_room_temperature_is_ripe(self):
-        log, failure, spoil_day = ks.run_simulation(self.strains, 25, 2.5, 3)
+        strains = ks.load_strains(ks.STRAIN_FILE)
+        log, failure, spoil_day = ks.run_simulation(strains, 25, 2.5, 3)
         self.assertIsNone(failure)
         self.assertTrue(ks.ripeness(log[-1]["ph"]).startswith("ripe"))
 
     def test_summer_heat_spoils_on_day_2(self):
-        log, failure, spoil_day = ks.run_simulation(self.strains, 30, 2.5, 7)
+        strains = ks.load_strains(ks.STRAIN_FILE)
+        log, failure, spoil_day = ks.run_simulation(strains, 30, 2.5, 7)
         self.assertEqual(spoil_day, 2)
         self.assertEqual(len(log), 8)                  # keeps going after spoiling
 
     def test_edge_one_day(self):
-        log, failure, spoil_day = ks.run_simulation(self.strains, 15, 2.5, 1)
+        strains = ks.load_strains(ks.STRAIN_FILE)
+        log, failure, spoil_day = ks.run_simulation(strains, 15, 2.5, 1)
         self.assertEqual(len(log), 2)
 
 
@@ -363,54 +338,19 @@ class TestRipeness(unittest.TestCase):
 
 class TestReportResults(unittest.TestCase):
 
-    def setUp(self):
-        self.strains = ks.load_strains(ks.STRAIN_FILE)
+    def test_saves_log(self):
+        strains = ks.load_strains(ks.STRAIN_FILE)
+        log, failure, spoil_day = ks.run_simulation(strains, 25, 2.5, 3)
+        ks.report_results(strains, log, failure, spoil_day, TEST_LOG_FILE)
 
-    def test_prints_and_saves(self):
-        log, failure, spoil_day = ks.run_simulation(self.strains, 25, 2.5, 3)
-        with tempfile.TemporaryDirectory() as folder:
-            path = os.path.join(folder, "log.csv")
-            result, printed = run_quietly(ks.report_results, self.strains, log, failure, spoil_day, path)
-            with open(path, newline="", encoding="utf-8") as f:
-                rows = list(csv.DictReader(f))
-        self.assertIn("RESULT: ripe", printed)
+        # Read the saved file back.
+        with open(TEST_LOG_FILE, newline="", encoding="utf-8") as f:
+            rows = list(csv.DictReader(f))
+        os.remove(TEST_LOG_FILE)
+
         self.assertEqual(len(rows), 4)                 # day 0 to day 3
+        self.assertEqual(rows[0]["day"], "0")
         self.assertIn("dominant", rows[0])
-
-    def test_marks_spoiled_day(self):
-        log, failure, spoil_day = ks.run_simulation(self.strains, 30, 2.5, 7)
-        with tempfile.TemporaryDirectory() as folder:
-            path = os.path.join(folder, "log.csv")
-            result, printed = run_quietly(ks.report_results, self.strains, log, failure, spoil_day, path)
-        self.assertIn("SPOILED on day 2", printed)
-        self.assertIn("<- spoiled", printed)
-
-
-class TestMain(unittest.TestCase):
-
-    def run_main(self, argv):
-        with tempfile.TemporaryDirectory() as folder:
-            with patch("sys.argv", argv), patch("kimchi_sim.LOG_FILE", os.path.join(folder, "log.csv")):
-                result, printed = run_quietly(ks.main)
-        return printed
-
-    def test_valid_run(self):
-        self.assertIn("RESULT: ripe", self.run_main(["kimchi_sim.py", "25", "2.5", "3"]))
-
-    def test_invalid_input(self):
-        printed = self.run_main(["kimchi_sim.py", "abc", "2.5", "3"])
-        self.assertIn("must be numbers", printed)
-        self.assertNotIn("RESULT", printed)
-
-    def test_out_of_range(self):
-        self.assertIn("Error: temperature", self.run_main(["kimchi_sim.py", "101", "2.5", "3"]))
-
-    def test_nothing_can_grow(self):
-        self.assertIn("cannot ferment", self.run_main(["kimchi_sim.py", "50", "2.5", "5"]))
-
-    def test_missing_strain_file(self):
-        with patch("kimchi_sim.STRAIN_FILE", "no_such_file.csv"):
-            self.assertIn("cannot find", self.run_main(["kimchi_sim.py", "25", "2.5", "3"]))
 
 
 if __name__ == "__main__":

@@ -1,0 +1,5 @@
+name,role,initial_log,growth_rate,temp_min,temp_opt,temp_max,salt_max,ph_min,acid_yield,death_rate,note
+Good,early LAB,3,0.5,0,20,40,10,4,0.03,0.05,a correct row
+BadNumber,early LAB,abc,0.5,0,20,40,10,4,0.03,0.05,initial_log is not a number
+BadOrder,early LAB,3,0.5,30,20,40,10,4,0.03,0.05,temp_min is above temp_opt
+ZeroSalt,early LAB,3,0.5,0,20,40,0,4,0.03,0.05,salt_max is 0
