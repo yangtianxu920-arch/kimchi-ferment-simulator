@@ -31,8 +31,9 @@ The program will ask for three values:
 | Salt | Salt concentration in % | 0 to 100 | 2 – 3 |
 | Days | How long to ferment | 1 to 60 (whole number) | 3 – 30 |
 
-It then asks if you want to move the jar to another temperature later
-(for example the fridge), and if you want to save a chart.
+It then asks one more question: do you want to move the jar to another
+temperature later (for example the fridge)? When the run is done, the
+chart opens by itself (if matplotlib is installed).
 
 You can also pass them on the command line to skip the questions:
 
@@ -53,8 +54,9 @@ python kimchi_sim.py 25 2.5 10 2 4
 means 25 °C for days 1 and 2, then 4 °C from day 3 to day 10.
 
 **2. A chart.** Add `--plot` to any run. The program saves
-`ferment_plot.png` next to the script: the pH on top (the green band is
-the ripe range) and the population of every strain below.
+`ferment_plot.png` in the same folder as `kimchi_sim.py` and opens it in
+your picture viewer: the pH on top (the green band is the ripe range)
+and the population of every strain below.
 
 ```
 python kimchi_sim.py 25 2.5 20 2 4 --plot
@@ -131,6 +133,7 @@ Two classes model the jar:
 | `ripe_day()` | Finds the first day the pH is at or below 4.6 |
 | `comparison_verdict()` / `report_comparison()` | Compare two runs: which one spoiled, or which reached a safe pH first; print them side by side |
 | `plot_results()` / `plot_comparison()` | Save a chart of one run, or of two runs together |
+| `show_chart()` | Opens the saved chart on the screen |
 | `run_one()` | Gets one set of conditions, checks it, and runs the jar. `main()` calls it once, or twice for a comparison |
 
 ## Tests

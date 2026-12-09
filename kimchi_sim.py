@@ -22,18 +22,20 @@
 #   5. report_comparison()   compares two sets of conditions side by side
 #   6. plot_results()        saves a chart of the pH and the populations
 #      plot_comparison()     saves a chart that compares two runs
+#      show_chart()          opens the saved chart on the screen
 #
 # How to run:
 #   python kimchi_sim.py                 (the program asks for the values)
 #   python kimchi_sim.py 15 2.5 10       (temperature, salt %, days)
 #   python kimchi_sim.py 25 2.5 10 2 4   (after day 2, move the jar to 4°C)
-#   python kimchi_sim.py 15 2.5 10 --plot                (also save a chart)
+#   python kimchi_sim.py 15 2.5 10 --plot                (also make a chart)
 #   python kimchi_sim.py 15 2 10 --compare 15 3 10       (compare two runs)
 
 import csv
 import math
 import os
 import sys
+import webbrowser
 
 # matplotlib draws the charts. It is not part of Python itself.
 # If it is not installed, the program still runs, only without charts.
@@ -762,6 +764,13 @@ def plot_comparison(strains, run_a, run_b, path):
     return True
 
 
+# Open the saved chart in the computer's picture viewer.
+# The chart file is in the same folder as this script.
+def show_chart(path):
+    print("Opening the chart. The file is in the same folder as kimchi_sim.py.")
+    webbrowser.open(path)
+
+
 # Main program
 
 # Take a word such as "--plot" out of the list of command-line words.
@@ -875,7 +884,8 @@ def main():
             return
         report_comparison(run_a, run_b)
         if want_plot:
-            plot_comparison(strains, run_a, run_b, PLOT_FILE)
+            if plot_comparison(strains, run_a, run_b, PLOT_FILE):
+                show_chart(PLOT_FILE)
         return
 
     # Steps 3 and 4: get the conditions, check them, and run the jar.
@@ -886,12 +896,14 @@ def main():
     # Step 5: show and save the results.
     report_results(strains, run["log"], run["failure"], run["spoil_day"], LOG_FILE)
 
-    # Step 6: save a chart if the user wants one.
-    # If the program asked for the values, it asks about the chart too.
-    if len(args) == 1 and not want_plot:
-        want_plot = ask_yes_no("Save a chart of this run? (y/n): ")
+    # Step 6: make a chart and open it.
+    # If the program asked for the values, it always makes a chart,
+    # as long as matplotlib is installed. This saves the user one more question.
+    if len(args) == 1 and plt is not None:
+        want_plot = True
     if want_plot:
-        plot_results(strains, run["log"], run["switch_day"], run["text"], PLOT_FILE)
+        if plot_results(strains, run["log"], run["switch_day"], run["text"], PLOT_FILE):
+            show_chart(PLOT_FILE)
 
 
 # Only run main() when this file is run directly.
