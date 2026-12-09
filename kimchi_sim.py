@@ -28,8 +28,10 @@
 #   python kimchi_sim.py                 (the program asks for the values)
 #   python kimchi_sim.py 15 2.5 10       (temperature, salt %, days)
 #   python kimchi_sim.py 25 2.5 10 2 4   (after day 2, move the jar to 4°C)
-#   python kimchi_sim.py 15 2.5 10 --plot                (also make a chart)
 #   python kimchi_sim.py 15 2 10 --compare 15 3 10       (compare two runs)
+#   python kimchi_sim.py 15 2.5 10 --no-plot             (no chart this time)
+#
+# Every run makes a chart (ferment_plot.png) and opens it.
 
 import csv
 import math
@@ -100,7 +102,7 @@ PROMPTS = {
 }
 
 USAGE = ("Usage: python kimchi_sim.py [temperature salt days [switch_day second_temperature]] "
-         "[--plot] [--compare temperature salt days ...]")
+         "[--compare temperature salt days ...] [--no-plot]")
 
 # Conditions that still work but deserve a note.
 LOW_SALT = 1.5
@@ -773,7 +775,7 @@ def show_chart(path):
 
 # Main program
 
-# Take a word such as "--plot" out of the list of command-line words.
+# Take a word such as "--no-plot" out of the list of command-line words.
 # Return True if it was there.
 def take_flag(args, flag):
     if flag in args:
@@ -866,10 +868,13 @@ def main():
         names.append(s.name)
     print(f"Loaded {len(strains)} strains: {', '.join(names)}")
 
-    # Step 2: look for the options --plot and --compare.
+    # Step 2: look for the options --no-plot and --compare.
     # Copy sys.argv first, because take_flag() changes the list.
     args = list(sys.argv)
-    want_plot = take_flag(args, "--plot")
+    # Every run makes a chart, unless the user says --no-plot.
+    want_plot = not take_flag(args, "--no-plot")
+    # Older commands said --plot to ask for a chart. It is still accepted.
+    take_flag(args, "--plot")
 
     if "--compare" in args:
         # The words before --compare are run A. The words after it are run B.
@@ -897,10 +902,6 @@ def main():
     report_results(strains, run["log"], run["failure"], run["spoil_day"], LOG_FILE)
 
     # Step 6: make a chart and open it.
-    # If the program asked for the values, it always makes a chart,
-    # as long as matplotlib is installed. This saves the user one more question.
-    if len(args) == 1 and plt is not None:
-        want_plot = True
     if want_plot:
         if plot_results(strains, run["log"], run["switch_day"], run["text"], PLOT_FILE):
             show_chart(PLOT_FILE)

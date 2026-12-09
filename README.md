@@ -12,7 +12,7 @@ CS 5001, Fall 2026 · Tancy Yang
 - Python 3.10 or newer (the program uses `match`)
 - The simulation itself needs no extra packages (standard library only:
   `csv`, `math`, `os`, `sys`)
-- Charts are optional and need matplotlib: `pip install matplotlib`.
+- The chart needs matplotlib: `pip install matplotlib`.
   Without it the program still runs and prints a note instead of a chart.
 
 ## How to run
@@ -32,8 +32,9 @@ The program will ask for three values:
 | Days | How long to ferment | 1 to 60 (whole number) | 3 – 30 |
 
 It then asks one more question: do you want to move the jar to another
-temperature later (for example the fridge)? When the run is done, the
-chart opens by itself (if matplotlib is installed).
+temperature later (for example the fridge)?
+
+When the run is done, a chart opens by itself in your picture viewer.
 
 You can also pass them on the command line to skip the questions:
 
@@ -53,13 +54,14 @@ python kimchi_sim.py 25 2.5 10 2 4
 
 means 25 °C for days 1 and 2, then 4 °C from day 3 to day 10.
 
-**2. A chart.** Add `--plot` to any run. The program saves
-`ferment_plot.png` in the same folder as `kimchi_sim.py` and opens it in
-your picture viewer: the pH on top (the green band is the ripe range)
-and the population of every strain below.
+**2. A chart.** Every run saves `ferment_plot.png` in the same folder as
+`kimchi_sim.py` and opens it in your picture viewer: the pH on top (the
+green band is the ripe range) and the population of every strain below.
+Add `--no-plot` if you do not want a chart.
 
 ```
-python kimchi_sim.py 25 2.5 20 2 4 --plot
+python kimchi_sim.py 25 2.5 20 2 4
+python kimchi_sim.py 25 2.5 20 2 4 --no-plot
 ```
 
 **3. Compare two sets of conditions.** Put `--compare` between them.
@@ -68,11 +70,10 @@ which one is safer or ripens sooner. Each side takes 3 or 5 values.
 
 ```
 python kimchi_sim.py 15 2 10 --compare 15 3 10
-python kimchi_sim.py 25 2.5 10 --compare 25 2.5 10 2 4 --plot
+python kimchi_sim.py 25 2.5 10 --compare 25 2.5 10 2 4
 ```
 
-With `--plot`, the comparison chart shows the pH and the spoilage
-bacteria of both runs.
+The comparison chart shows the pH and the spoilage bacteria of both runs.
 
 ### Example runs worth trying
 
@@ -93,7 +94,7 @@ bacteria of both runs.
 - A verdict: under-fermented, ripe, over-ripe, over-fermented, or spoiled
   (with the day it spoiled)
 - `ferment_log.csv`: the same daily data, saved next to the script
-- With `--plot`: `ferment_plot.png`, a chart of the run
+- `ferment_plot.png`: a chart of the run, opened on the screen
 - With `--compare`: a side-by-side table, the result of each run, and one
   sentence that says which run did better
 
@@ -106,7 +107,7 @@ bacteria of both runs.
 | `test_kimchi_sim.py` | Unit tests |
 | `test_data/` | Two small CSV files with mistakes in them, used by the tests |
 | `ferment_log.csv` | Created after each run |
-| `ferment_plot.png` | Created when you use `--plot` |
+| `ferment_plot.png` | Created after each run (the chart) |
 
 ## Program structure
 
