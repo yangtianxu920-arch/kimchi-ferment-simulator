@@ -9,8 +9,11 @@ CS 5001, Fall 2026 · Tancy Yang
 
 ## Requirements
 
-- Python 3.8 or newer
-- No extra packages (standard library only: `csv`, `math`, `os`, `sys`)
+- Python 3.10 or newer (the program uses `match`)
+- The simulation itself needs no extra packages (standard library only:
+  `csv`, `math`, `os`, `sys`)
+- Charts are optional and need matplotlib: `pip install matplotlib`.
+  Without it the program still runs and prints a note instead of a chart.
 
 ## How to run
 
@@ -28,11 +31,46 @@ The program will ask for three values:
 | Salt | Salt concentration in % | 0 to 100 | 2 – 3 |
 | Days | How long to ferment | 1 to 60 (whole number) | 3 – 30 |
 
+It then asks if you want to move the jar to another temperature later
+(for example the fridge), and if you want to save a chart.
+
 You can also pass them on the command line to skip the questions:
 
 ```
 python kimchi_sim.py 15 2.5 7
 ```
+
+### Three extra features (new in Iteration 2)
+
+**1. A temperature that changes.** Add two more values: the last day at
+the first temperature, and the new temperature. This is how kimchi is
+really made: a day or two at room temperature, then the fridge.
+
+```
+python kimchi_sim.py 25 2.5 10 2 4
+```
+
+means 25 °C for days 1 and 2, then 4 °C from day 3 to day 10.
+
+**2. A chart.** Add `--plot` to any run. The program saves
+`ferment_plot.png` next to the script: the pH on top (the green band is
+the ripe range) and the population of every strain below.
+
+```
+python kimchi_sim.py 25 2.5 20 2 4 --plot
+```
+
+**3. Compare two sets of conditions.** Put `--compare` between them.
+The program runs both, prints the pH and acidity side by side, and says
+which one is safer or ripens sooner. Each side takes 3 or 5 values.
+
+```
+python kimchi_sim.py 15 2 10 --compare 15 3 10
+python kimchi_sim.py 25 2.5 10 --compare 25 2.5 10 2 4 --plot
+```
+
+With `--plot`, the comparison chart shows the pH and the spoilage
+bacteria of both runs.
 
 ### Example runs worth trying
 
@@ -43,6 +81,8 @@ python kimchi_sim.py 15 2.5 7
 | `python kimchi_sim.py 15 2.5 30` | *Leuconostoc* first, then *L. sakei* takes over as it over-sours |
 | `python kimchi_sim.py 30 2.5 7` | Summer heat: spoilage bacteria win the race and the batch spoils |
 | `python kimchi_sim.py 50 2.5 5` | Too hot: every strain is inhibited, nothing ferments |
+| `python kimchi_sim.py 25 2.5 10 2 4` | Two days warm, then the fridge: it stays ripe instead of over-souring |
+| `python kimchi_sim.py 15 2.5 7 --compare 30 2.5 7` | The 15 °C jar is the safer choice; the 30 °C jar spoils on day 2 |
 
 ## Output
 
@@ -51,6 +91,9 @@ python kimchi_sim.py 15 2.5 7
 - A verdict: under-fermented, ripe, over-ripe, over-fermented, or spoiled
   (with the day it spoiled)
 - `ferment_log.csv`: the same daily data, saved next to the script
+- With `--plot`: `ferment_plot.png`, a chart of the run
+- With `--compare`: a side-by-side table, the result of each run, and one
+  sentence that says which run did better
 
 ## Files
 
@@ -59,7 +102,9 @@ python kimchi_sim.py 15 2.5 7
 | `kimchi_sim.py` | The program |
 | `strains.csv` | One row per strain: growth rate, temperature range, salt and pH tolerance, acid yield |
 | `test_kimchi_sim.py` | Unit tests |
+| `test_data/` | Two small CSV files with mistakes in them, used by the tests |
 | `ferment_log.csv` | Created after each run |
+| `ferment_plot.png` | Created when you use `--plot` |
 
 ## Program structure
 
@@ -75,11 +120,18 @@ Two classes model the jar:
 | `load_strains()` | Reads `strains.csv` into a list of `Strain` objects; skips bad rows with a warning |
 | `get_conditions()` | Reads the command line, or asks the user (using `match` on the number of values) |
 | `ask_in_range()` | A wrapper around `ask_number()` that asks again until the value is in range |
+| `ask_yes_no()` | Asks a y/n question until it gets y or n |
 | `validate_conditions()` | Checks the inputs are in range; warns about unusual kimchi conditions |
+| `validate_switch()` | Checks the temperature change: a whole day before the last day, and a temperature in range |
+| `daily_temperatures()` | Makes a list with the temperature of each day |
 | `growth_check()` / `explain_growth()` | List strains that are too cold, too hot, or too salty; stop if nothing can grow or the heat kills the bacteria (60 °C and above) |
-| `run_simulation()` | Runs a new jar day by day and finds the first day it spoiled |
+| `run_simulation()` | Runs a new jar day by day, using the list of daily temperatures, and finds the first day it spoiled |
 | `ripeness()` | Labels the final pH: under-fermented, ripe, over-ripe, or over-fermented |
 | `report_results()` | Prints the table and verdict, and writes the CSV log |
+| `ripe_day()` | Finds the first day the pH is at or below 4.6 |
+| `comparison_verdict()` / `report_comparison()` | Compare two runs: which one spoiled, or which reached a safe pH first; print them side by side |
+| `plot_results()` / `plot_comparison()` | Save a chart of one run, or of two runs together |
+| `run_one()` | Gets one set of conditions, checks it, and runs the jar. `main()` calls it once, or twice for a comparison |
 
 ## Tests
 
@@ -87,9 +139,10 @@ Two classes model the jar:
 python test_kimchi_sim.py
 ```
 
-46 `unittest` tests cover the functions and methods with valid input,
-invalid input, and edge cases. The two functions that wait for typed
-input (`ask_number()` and `ask_in_range()`) and `main()` are checked by
+82 `unittest` tests cover the functions and methods with valid input,
+invalid input, and edge cases. The last line says `PASS: all 82 tests
+passed`. The three functions that wait for typed input (`ask_number()`,
+`ask_in_range()`, and `ask_yes_no()`) and `main()` are checked by
 running the program by hand. The `test_data/` folder holds two small
 CSV files with mistakes in them, for testing `load_strains()`.
 
@@ -120,6 +173,11 @@ new population = N + rate × N × (1 − total population / capacity)
 - Non-numeric input → asks again
 - Out-of-range values or a fractional number of days → listed as errors, run cancelled
 - Wrong number of command-line arguments → usage message
+- A temperature change on a day that does not exist (day 0, the last day,
+  or later), on a fractional day, or to a temperature out of range → error, run cancelled
+- 60 °C or more at the start → the bacteria are killed, and cooling the jar later does not bring them back
+- matplotlib not installed → a note instead of a chart, the results are still printed
+- In a comparison, if one of the two runs cannot start, the program says which one
 
 ## Known limitations
 
@@ -129,5 +187,5 @@ new population = N + rate × N × (1 − total population / capacity)
   published kimchi data (ripe in ~2 days at 25 °C, ~10 days at 8 °C;
   pH ~3.5 after 24 days at 25 °C and ~3.8 after 30 days at 15 °C).
 - Enterobacteriaceae use *E. coli* growth limits as a stand-in for the group.
-- The temperature stays constant for the whole run.
+- The temperature can change only once in a run.
 - The model is deterministic: the same inputs always give the same result.
