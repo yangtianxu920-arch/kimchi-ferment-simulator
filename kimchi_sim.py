@@ -18,20 +18,19 @@
 #      validate_switch()     checks the temperature change, if there is one
 #      explain_growth()      tells the user which strains cannot grow
 #   3. run_simulation()      runs the jar one day at a time
-#   4. report_results()      prints the results and saves a CSV log
-#   5. report_comparison()   compares two sets of conditions side by side
+#   4. report_results()      prints the daily table and the result
+#   5. save_log()            saves the daily table as a CSV file
 #   6. plot_results()        saves a chart of the pH and the populations
-#      plot_comparison()     saves a chart that compares two runs
 #      show_chart()          opens the saved chart on the screen
 #
 # How to run:
 #   python kimchi_sim.py                 (the program asks for the values)
 #   python kimchi_sim.py 15 2.5 10       (temperature, salt %, days)
 #   python kimchi_sim.py 25 2.5 10 2 4   (after day 2, move the jar to 4°C)
-#   python kimchi_sim.py 15 2 10 --compare 15 3 10       (compare two runs)
-#   python kimchi_sim.py 15 2.5 10 --no-plot             (no chart this time)
+#   python kimchi_sim.py 15 2.5 10 --no-plot   (no chart this time)
 #
-# Every run makes a chart (ferment_plot.png) and opens it.
+# Every run saves the daily table as ferment_log.csv. It opens in Excel.
+# Every run also makes a chart (ferment_plot.png) and opens it.
 
 import csv
 import math
@@ -102,7 +101,7 @@ PROMPTS = {
 }
 
 USAGE = ("Usage: python kimchi_sim.py [temperature salt days [switch_day second_temperature]] "
-         "[--compare temperature salt days ...] [--no-plot]")
+         "[--no-plot]")
 
 # Conditions that still work but deserve a note.
 LOW_SALT = 1.5
@@ -458,7 +457,7 @@ def daily_temperatures(temperature, days, switch_day, second_temp):
 
 
 # Describe the conditions in one short line.
-# It is used in the comparison and as the chart title.
+# It is used as the chart title.
 def describe_conditions(temperature, salt, days, switch_day, second_temp):
     if switch_day is None:
         return f"{temperature:g}°C, {salt:g}% salt, {days} days"
@@ -550,6 +549,18 @@ def ripeness(ph):
         return "over-fermented (too sour, soft texture)"
 
 
+# Save the daily log to a CSV file. It opens in Excel.
+# Each day is one row. The dictionary keys become the column names.
+def save_log(log, path):
+    with open(path, "w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=list(log[0].keys()))
+        writer.writeheader()
+        writer.writerows(log)
+    # Print only the file name. A full path with non-English folder names
+    # can crash print() on some Windows terminals.
+    print(f"Daily log saved to {os.path.basename(path)}")
+
+
 # Print the daily table and the final result.
 # Then save the daily log to a CSV file.
 def report_results(strains, log, failure, spoil_day, path):
@@ -582,100 +593,10 @@ def report_results(strains, log, failure, spoil_day, path):
     print(f"Day {last['day']}: pH {last['ph']:.2f}, acidity {last['acid']:.2f}%, "
           f"dominant strain: {last['dominant']}")
 
-    # Save the log. The dictionary keys become the column names.
-    with open(path, "w", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, fieldnames=list(log[0].keys()))
-        writer.writeheader()
-        writer.writerows(log)
-    # Print only the file name. A full path with non-English folder names
-    # can crash print() on some Windows terminals.
-    print(f"Daily log saved to {os.path.basename(path)}")
+    save_log(log, path)
 
 
-# 6. Comparing two runs
-
-# Find the first day the pH is at or below the safe pH (4.6).
-# Return None if it never gets there.
-def ripe_day(log):
-    for row in log:
-        if row["ph"] <= SAFE_PH:
-            return row["day"]
-    return None
-
-
-# Say in one sentence which of two runs did better.
-# A batch that did not spoil beats one that spoiled.
-# If neither spoiled, the one that reached the safe pH first is ahead.
-def comparison_verdict(run_a, run_b):
-    spoiled_a = run_a["spoil_day"] is not None
-    spoiled_b = run_b["spoil_day"] is not None
-    if spoiled_a and spoiled_b:
-        return "Both batches spoiled."
-    if spoiled_a:
-        return f"B is the safer choice: A spoiled on day {run_a['spoil_day']} and B did not."
-    if spoiled_b:
-        return f"A is the safer choice: B spoiled on day {run_b['spoil_day']} and A did not."
-
-    day_a = ripe_day(run_a["log"])
-    day_b = ripe_day(run_b["log"])
-    if day_a is None and day_b is None:
-        return f"Neither batch reached a safe pH ({SAFE_PH}) in this time."
-    if day_b is None:
-        return f"A reached a safe pH ({SAFE_PH}) on day {day_a}. B never did."
-    if day_a is None:
-        return f"B reached a safe pH ({SAFE_PH}) on day {day_b}. A never did."
-    if day_a == day_b:
-        return f"Both reached a safe pH ({SAFE_PH}) on day {day_a}."
-    if day_a < day_b:
-        return f"A reached a safe pH ({SAFE_PH}) {day_b - day_a} day(s) sooner than B."
-    return f"B reached a safe pH ({SAFE_PH}) {day_a - day_b} day(s) sooner than A."
-
-
-# Format one number for the comparison table.
-# If the log has no row for this day, return spaces of the same width.
-def table_cell(log, day, key, width):
-    if day < len(log):
-        return f"{log[day][key]:>{width}.2f}"
-    return " " * width
-
-
-# Print the final result of one run. It is used for A and for B.
-def print_summary(run):
-    last = run["log"][-1]
-    print(f"{run['label']}: {run['text']}")
-    if run["failure"]:
-        print(f"   SPOILED on day {run['spoil_day']} - {run['failure']}")
-    else:
-        print(f"   {ripeness(last['ph'])}")
-    print(f"   Day {last['day']}: pH {last['ph']:.2f}, acidity {last['acid']:.2f}%, "
-          f"dominant strain: {last['dominant']}")
-
-
-# Print two runs side by side: the pH and acidity of each day, then both results.
-def report_comparison(run_a, run_b):
-    log_a = run_a["log"]
-    log_b = run_b["log"]
-
-    header = f"{'Day':>3}  {'pH A':>5}  {'pH B':>5}  {'Acid% A':>7}  {'Acid% B':>7}"
-    print("\nComparison of A and B\n" + header)
-    print("-" * len(header))
-
-    # The two runs may have a different number of days.
-    for day in range(max(len(log_a), len(log_b))):
-        line = f"{day:>3}"
-        line += "  " + table_cell(log_a, day, "ph", 5)
-        line += "  " + table_cell(log_b, day, "ph", 5)
-        line += "  " + table_cell(log_a, day, "acid", 7)
-        line += "  " + table_cell(log_b, day, "acid", 7)
-        print(line)
-
-    print()
-    print_summary(run_a)
-    print_summary(run_b)
-    print(f"RESULT: {comparison_verdict(run_a, run_b)}")
-
-
-# 7. Charts
+# 6. Charts
 
 # Take one column out of the log, as a list.
 def column(log, key):
@@ -685,7 +606,7 @@ def column(log, key):
     return values
 
 
-# Save a chart of one run.
+# Save a chart of the run.
 # Top: the pH of each day. Bottom: the population of each strain.
 # Return True if the chart was saved.
 def plot_results(strains, log, switch_day, title, path):
@@ -729,43 +650,6 @@ def plot_results(strains, log, switch_day, title, path):
     return True
 
 
-# Save a chart that compares two runs.
-# Top: the pH of both. Bottom: the spoilage bacteria of both.
-# Return True if the chart was saved.
-def plot_comparison(strains, run_a, run_b, path):
-    if plt is None:
-        print("Note: matplotlib is not installed, so no chart was made. "
-              "Install it with: pip install matplotlib")
-        return False
-
-    fig, (top, bottom) = plt.subplots(2, 1, figsize=(8, 7), sharex=True)
-
-    # A is drawn with a solid line and B with a dashed line.
-    for run, style in [(run_a, "-"), (run_b, "--")]:
-        log = run["log"]
-        days = column(log, "day")
-        name = f"{run['label']}: {run['text']}"
-        top.plot(days, column(log, "ph"), style, marker="o", label=name)
-        for s in strains:
-            if s.is_spoilage():
-                bottom.plot(days, column(log, s.name), style, label=f"{run['label']}: {s.name}")
-
-    top.axhspan(RIPE_PH, SAFE_PH, color="green", alpha=0.15, label="ripe range")
-    top.set_ylabel("pH")
-    top.set_title("Kimchi fermentation: A and B")
-    bottom.axhline(SPOILAGE_LOG, color="red", linestyle=":", label="spoilage limit")
-    bottom.set_ylabel("Spoilage bacteria (log10 CFU/g)")
-    bottom.set_xlabel("Day")
-
-    top.legend(fontsize="small")
-    bottom.legend(fontsize="small")
-    fig.tight_layout()
-    fig.savefig(path)
-    plt.close(fig)
-    print(f"Chart saved to {os.path.basename(path)}")
-    return True
-
-
 # Open the saved chart in the computer's picture viewer.
 # The chart file is in the same folder as this script.
 def show_chart(path):
@@ -784,9 +668,9 @@ def take_flag(args, flag):
     return False
 
 
-# Explain one part of a run that has two temperatures.
+# Explain which strains can grow at one temperature.
 # This is a wrapper around explain_growth().
-# It adds a line when every strain can grow, so the part is never left blank.
+# It adds a line when every strain can grow, so the user always sees an answer.
 def explain_part(strains, temperature, salt, warnings):
     notes, growing = growth_check(strains, temperature, salt)
     if not notes:
@@ -794,13 +678,9 @@ def explain_part(strains, temperature, salt, warnings):
     return explain_growth(strains, temperature, salt, warnings)
 
 
-# Get one set of conditions, check it, and run the jar.
-# label is "A" or "B" in a comparison. It is "" for a single run.
+# Get the conditions, check them, and run the jar.
 # Return a dictionary with the results, or None if the jar could not run.
-def run_one(strains, argv, label):
-    if label:
-        print(f"\nConditions {label}")
-
+def run_one(strains, argv):
     # Get the conditions and check them.
     conditions = get_conditions(argv)
     if conditions is None:
@@ -816,12 +696,10 @@ def run_one(strains, argv, label):
     if switch_day is not None:
         switch_day = int(switch_day)
     text = describe_conditions(temperature, salt, days, switch_day, second_temp)
-    if label:
-        print(f"  {text}")
 
     # Explain which strains can grow. Stop if nothing can.
     if switch_day is None:
-        can_ferment = explain_growth(strains, temperature, salt, warnings)
+        can_ferment = explain_part(strains, temperature, salt, warnings)
     else:
         # Two temperatures, so explain each part.
         print(f"First {switch_day} day(s) at {temperature:g}°C:")
@@ -841,7 +719,6 @@ def run_one(strains, argv, label):
     log, failure, spoil_day = run_simulation(strains, temperatures, salt)
 
     return {
-        "label": label,
         "text": text,
         "log": log,
         "failure": failure,
@@ -868,7 +745,7 @@ def main():
         names.append(s.name)
     print(f"Loaded {len(strains)} strains: {', '.join(names)}")
 
-    # Step 2: look for the options --no-plot and --compare.
+    # Step 2: look for the option --no-plot.
     # Copy sys.argv first, because take_flag() changes the list.
     args = list(sys.argv)
     # Every run makes a chart, unless the user says --no-plot.
@@ -876,25 +753,8 @@ def main():
     # Older commands said --plot to ask for a chart. It is still accepted.
     take_flag(args, "--plot")
 
-    if "--compare" in args:
-        # The words before --compare are run A. The words after it are run B.
-        position = args.index("--compare")
-        run_a = run_one(strains, args[:position], "A")
-        if run_a is None:
-            print("Cannot compare: run A did not finish.")
-            return
-        run_b = run_one(strains, [args[0]] + args[position + 1:], "B")
-        if run_b is None:
-            print("Cannot compare: run B did not finish.")
-            return
-        report_comparison(run_a, run_b)
-        if want_plot:
-            if plot_comparison(strains, run_a, run_b, PLOT_FILE):
-                show_chart(PLOT_FILE)
-        return
-
     # Steps 3 and 4: get the conditions, check them, and run the jar.
-    run = run_one(strains, args, "")
+    run = run_one(strains, args)
     if run is None:
         return
 
