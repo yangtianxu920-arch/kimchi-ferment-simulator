@@ -73,6 +73,7 @@ folder as `kimchi_sim.py`, and each run replaces the old ones.
 | `python kimchi_sim.py 30 2.5 7` | Summer heat: spoiled on day 2 |
 | `python kimchi_sim.py 50 2.5 5` | Too hot: nothing can grow |
 | `python kimchi_sim.py 25 2.5 10 2 4` | Two warm days, then the fridge: it stays ripe |
+| `python kimchi_sim.py 25 2.5 10 2 100` | Two warm days, then boiling water: the heat kills the bacteria and fermentation stops |
 | `python kimchi_sim.py 25 2.5 10` | Left out for 10 days: too sour |
 
 ## If something goes wrong
@@ -94,7 +95,7 @@ The program does not crash on bad input. It tells you what to fix.
 |---|---|
 | `kimchi_sim.py` | The program |
 | `strains.csv` | The data for the five strains. You can edit it |
-| `test_kimchi_sim.py` | 71 tests. Run them with `python test_kimchi_sim.py` |
+| `test_kimchi_sim.py` | 75 tests. Run them with `python test_kimchi_sim.py` |
 | `test_data/` | Two small broken CSV files used by the tests |
 
 ## Limits of the model

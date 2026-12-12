@@ -72,6 +72,7 @@ def make_run(temperatures, salt):
     return {
         "text": "test run", "log": log,
         "failure": failure, "spoil_day": spoil_day, "switch_day": None,
+        "heat_day": None,
     }
 
 
@@ -157,6 +158,13 @@ class TestJar(unittest.TestCase):
         self.assertAlmostEqual(jar.pop["LAB"], 10 ** 4)
         self.assertEqual(jar.acid, 0.0)
 
+    # 100°C is above KILL_TEMP (60°C), so the heat kills cells and no acid is made.
+    def test_simulate_hour_heat_kills(self):
+        jar = make_jar()
+        jar.simulate_hour(100, 2.5)
+        self.assertLess(jar.pop["LAB"], 10 ** 4)
+        self.assertEqual(jar.acid, 0.0)
+
     # Below its lowest pH the strain dies a little.
     def test_simulate_hour_dies_when_too_acidic(self):
         jar = make_jar()
@@ -208,6 +216,14 @@ class TestJar(unittest.TestCase):
         self.assertEqual(jar.dominant_strain(), "LAB")
         jar.pop["Bad"] = 10 ** 8
         self.assertEqual(jar.dominant_strain(), "Bad")
+
+    # After a day at 100°C every strain is dead, so no strain is dominant.
+    def test_edge_no_dominant_strain_when_all_dead(self):
+        jar = make_jar()
+        jar.simulate_day(100, 2.5)
+        self.assertEqual(jar.pop["LAB"], ks.MIN_POP)
+        self.assertEqual(jar.pop["Bad"], ks.MIN_POP)
+        self.assertEqual(jar.dominant_strain(), "none")
 
     # A snapshot is one row of the daily log.
     def test_snapshot(self):
@@ -482,6 +498,23 @@ class TestRunSimulation(unittest.TestCase):
         self.assertGreater(log_moved[-1]["ph"], log_warm[-1]["ph"])
         self.assertTrue(ks.ripeness(log_moved[-1]["ph"]).startswith("ripe"))
 
+    # 2 days at 25°C then boiling water (100°C), against 2 days then the fridge (4°C).
+    # The two jars must not end the same way.
+    def test_moving_to_boiling_water_kills_the_bacteria(self):
+        strains = ks.load_strains(ks.STRAIN_FILE)
+        boiled = ks.daily_temperatures(25, 10, 2, 100)
+        fridge = ks.daily_temperatures(25, 10, 2, 4)
+        log_boiled, failure, spoil_day = ks.run_simulation(strains, boiled, 2.5)
+        log_fridge, failure, spoil_day = ks.run_simulation(strains, fridge, 2.5)
+        # In boiling water every strain dies. log10 of 1 cell is 0.
+        for s in strains:
+            self.assertEqual(log_boiled[-1][s.name], 0.0)
+        # Dead bacteria make no acid, so the pH stays where it was on day 2.
+        self.assertEqual(log_boiled[-1]["ph"], log_boiled[2]["ph"])
+        # In the fridge the bacteria are still alive and still make a little acid.
+        self.assertGreater(log_fridge[-1][strains[0].name], 0.0)
+        self.assertLess(log_fridge[-1]["ph"], log_boiled[-1]["ph"])
+
     # An empty list of temperatures gives only the starting row.
     def test_edge_no_days(self):
         strains = ks.load_strains(ks.STRAIN_FILE)
@@ -514,7 +547,7 @@ class TestSavedFiles(unittest.TestCase):
     def test_saves_log(self):
         strains = ks.load_strains(ks.STRAIN_FILE)
         log, failure, spoil_day = ks.run_simulation(strains, [25] * 3, 2.5)
-        ks.report_results(strains, log, failure, spoil_day, TEST_LOG_FILE)
+        ks.report_results(strains, log, failure, spoil_day, None, TEST_LOG_FILE)
 
         # Read the saved file back.
         with open(TEST_LOG_FILE, newline="", encoding="utf-8") as f:
@@ -616,6 +649,15 @@ class TestRunOne(unittest.TestCase):
     def test_heat_at_the_start_gives_none(self):
         strains = ks.load_strains(ks.STRAIN_FILE)
         self.assertIsNone(ks.run_one(strains, ["kimchi_sim.py", "70", "2.5", "5", "1", "20"]))
+
+    # 2 days at 25°C then 100°C. The jar still runs, and the result keeps the heat day.
+    def test_heat_later_still_runs(self):
+        strains = ks.load_strains(ks.STRAIN_FILE)
+        run = ks.run_one(strains, ["kimchi_sim.py", "25", "2.5", "10", "2", "100"])
+        self.assertEqual(run["heat_day"], 3)           # the first hot day
+        # Moving to the fridge is not heat.
+        run = ks.run_one(strains, ["kimchi_sim.py", "25", "2.5", "10", "2", "4"])
+        self.assertIsNone(run["heat_day"])
 
     # Nothing grows at -5°C, but the jar ferments after it warms up.
     def test_cold_start_then_warm_still_runs(self):

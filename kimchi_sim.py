@@ -111,6 +111,9 @@ WARM_TEMP = 25
 # At this temperature or above, heat kills the bacteria (like pasteurizing).
 KILL_TEMP = 60
 
+# At KILL_TEMP or above, this share of every strain dies each hour.
+HEAT_DEATH_RATE = 0.9
+
 # These columns in strains.csv must be numbers.
 NUMBER_COLUMNS = ["initial_log", "growth_rate", "temp_min", "temp_opt", "temp_max",
                   "salt_max", "ph_min", "acid_yield", "death_rate"]
@@ -201,7 +204,10 @@ class Jar:
         for s in self.strains:
             n = self.pop[s.name]
 
-            if self.ph <= s.ph_min:
+            if temperature >= KILL_TEMP:
+                # Too hot. The heat kills most of the cells, and they make no acid.
+                n = n * (1 - HEAT_DEATH_RATE)
+            elif self.ph <= s.ph_min:
                 # Too acidic. This strain dies a little.
                 n = n * (1 - s.death_rate)
             else:
@@ -251,6 +257,9 @@ class Jar:
             if self.pop[name] > best_count:
                 best_name = name
                 best_count = self.pop[name]
+        # If every strain is dead, no strain is dominant.
+        if best_count <= MIN_POP:
+            return "none"
         return best_name
 
     # Make one row for the daily log.
@@ -563,7 +572,8 @@ def save_log(log, path):
 
 # Print the daily table and the final result.
 # Then save the daily log to a CSV file.
-def report_results(strains, log, failure, spoil_day, path):
+# heat_day is the first day at KILL_TEMP or above, or None if the jar was never that hot.
+def report_results(strains, log, failure, spoil_day, heat_day, path):
     # Print the table header.
     # Use the first word of each strain name, cut to 10 letters, so the table fits.
     header = f"{'Day':>3}  {'pH':>4}  {'Acid%':>5}"
@@ -588,6 +598,9 @@ def report_results(strains, log, failure, spoil_day, path):
     print()
     if failure:
         print(f"RESULT: SPOILED on day {spoil_day} - {failure}")
+    elif heat_day is not None:
+        print(f"RESULT: stopped by heat on day {heat_day} - the heat killed the bacteria "
+              f"(like pasteurizing), so the pH stays at {last['ph']:.2f}")
     else:
         print(f"RESULT: {ripeness(last['ph'])}")
     print(f"Day {last['day']}: pH {last['ph']:.2f}, acidity {last['acid']:.2f}%, "
@@ -696,6 +709,8 @@ def run_one(strains, argv):
     if switch_day is not None:
         switch_day = int(switch_day)
     text = describe_conditions(temperature, salt, days, switch_day, second_temp)
+    # The first day the jar is hot enough to kill the bacteria. None if it never is.
+    heat_day = None
 
     # Explain which strains can grow. Stop if nothing can.
     if switch_day is None:
@@ -708,7 +723,14 @@ def run_one(strains, argv):
         if temperature >= KILL_TEMP:
             return None
         print(f"From day {switch_day + 1} at {second_temp:g}°C:")
-        second_ok = explain_part(strains, second_temp, salt, [])
+        if second_temp >= KILL_TEMP:
+            # The jar ferments first and is heated later, so it still runs.
+            print(f"Note: At {KILL_TEMP}°C or above, heat kills the bacteria (like pasteurizing). "
+                  f"Fermentation stops on day {switch_day + 1}.")
+            second_ok = False
+            heat_day = switch_day + 1
+        else:
+            second_ok = explain_part(strains, second_temp, salt, [])
         # The kimchi can ferment if it can ferment in at least one part.
         can_ferment = first_ok or second_ok
     if not can_ferment:
@@ -724,6 +746,7 @@ def run_one(strains, argv):
         "failure": failure,
         "spoil_day": spoil_day,
         "switch_day": switch_day,
+        "heat_day": heat_day,
     }
 
 
@@ -759,7 +782,7 @@ def main():
         return
 
     # Step 5: show and save the results.
-    report_results(strains, run["log"], run["failure"], run["spoil_day"], LOG_FILE)
+    report_results(strains, run["log"], run["failure"], run["spoil_day"], run["heat_day"], LOG_FILE)
 
     # Step 6: make a chart and open it.
     if want_plot:
